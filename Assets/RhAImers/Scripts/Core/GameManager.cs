@@ -56,6 +56,7 @@ namespace RhAImers.Core
 
         /// <summary>モード選択画面で選択された難易度</summary>
         private Difficulty _selectedDifficulty = Difficulty.Normal;
+        private bool _useVoiceInput = false;
 
         public GameState CurrentState { get; private set; }
         public BattleSettings CurrentSettings { get; private set; }
@@ -78,7 +79,7 @@ namespace RhAImers.Core
             var rhymeDictionary = RhymeDictionaryLoader.LoadFromResources();                                            // ライム辞書
             _promptBuilder = new PromptBuilder(rhymeDictionary);
             //_verseGenerationService = new LlmVerseGenerationService(_llmClient, new(rhymeDictionary));                  // バース生成サービス
-            _verseGenerationService = new MultipleLlmVerseGenerationService(_llmClient, new(rhymeDictionary));                  // バース生成サービス
+            _verseGenerationService = new MultipleLlmVerseGenerationService(_llmClient, new(rhymeDictionary), rhymeDictionary);                  // バース生成サービス
             _scoreCalculator = new ScoreCalculator(new(new(), _llmClient, new(rhymeDictionary)), new(_llmClient, new(rhymeDictionary)));                  // 得点計算クラス
         }
 
@@ -128,12 +129,15 @@ namespace RhAImers.Core
                 case ModeSelectionSceneName:
                     CurrentState = GameState.ModeSelect;
                     _modeSelectionManager = FindFirstObjectByType<ModeSelectionManager>();
+                    _useVoiceInput = true;
+                    _selectedDifficulty = Difficulty.Normal;
 
                     if (_modeSelectionManager != null)
                     {
                         _modeSelectionManager.StartSelected += HandleModeSelectionStartSelected;
                         _modeSelectionManager.BackSelected += HandleModeSelectionBackSelected;
                         _modeSelectionManager.DifficultySelected += HandleModeSelectionDifficultySelected;
+                        _modeSelectionManager.VoiceInputToggled += HandleVoiceToggleChanged;
                     }
 
                     break;
@@ -146,6 +150,7 @@ namespace RhAImers.Core
                     if (_rhymeInputController != null)
                     {
                         _rhymeInputController.SubmitRequested += HandleSubmitRequested;
+                        _rhymeInputController.SetVoiceInput(_useVoiceInput);
                     }
 
                     if (_uiManager != null)
@@ -186,6 +191,7 @@ namespace RhAImers.Core
                 _modeSelectionManager.StartSelected -= HandleModeSelectionStartSelected;
                 _modeSelectionManager.BackSelected -= HandleModeSelectionBackSelected;
                 _modeSelectionManager.DifficultySelected -= HandleModeSelectionDifficultySelected;
+                _modeSelectionManager.VoiceInputToggled -= HandleVoiceToggleChanged;
                 _modeSelectionManager = null;
             }
         }
@@ -246,6 +252,11 @@ namespace RhAImers.Core
         private void HandleModeSelectionDifficultySelected(Difficulty difficulty)
         {
             _selectedDifficulty = difficulty;
+        }
+
+        private void HandleVoiceToggleChanged(bool value)
+        {
+            _useVoiceInput = value;
         }
 
         /// <summary>
@@ -428,7 +439,7 @@ namespace RhAImers.Core
                 CurrentState = GameState.VerseGeneration;
                 _uiManager.ShowGenerationLoading();                                                     // プレイヤーバース生成中のUI表示
                 var playerVerse = await GenerateWithFallbackAsync(
-                    (service, token) => service.GeneratePlayerVerseAsync(rawSubmittedRhymes, opponentVerse.Text, token),
+                    (service, token) => service.GeneratePlayerVerseAsync(rawSubmittedRhymes, opponentVerse.Text, selectedTheme.Vowel, token),
                     cts.Token
                 );
 

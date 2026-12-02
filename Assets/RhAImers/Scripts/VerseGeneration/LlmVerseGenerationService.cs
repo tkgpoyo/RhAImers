@@ -26,7 +26,7 @@ namespace RhAImers.VerseGeneration
             return new Verse(response, VerseHighlightFinder.Find(response, words));
         }
 
-        public async UniTask<Verse> GeneratePlayerVerseAsync(IReadOnlyList<string> rhymeWords, string opponentVerseText, CancellationToken ct = default)
+        public async UniTask<Verse> GeneratePlayerVerseAsync(IReadOnlyList<string> rhymeWords, string opponentVerseText, string themeRhymeKey = null, CancellationToken ct = default)
         {
             var prompt     = _promptBuilder.BuildPlayerVersePrompt(rhymeWords, opponentVerseText);
             var response   = await _client.Request(prompt, ct);

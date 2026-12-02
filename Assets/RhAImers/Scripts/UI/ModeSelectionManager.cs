@@ -7,6 +7,9 @@ namespace RhAImers.UI
 {
     public class ModeSelectionManager : MonoBehaviour
     {
+        [Header("Toggle")]
+        [SerializeField] private Toggle _voiceToggle;
+
         [Header("Buttons")]
         [SerializeField] private Button _startButton;
         [SerializeField] private Button _backButton;
@@ -19,6 +22,7 @@ namespace RhAImers.UI
         public event Action StartSelected;
         public event Action BackSelected;
         public event Action<Difficulty> DifficultySelected;
+        public event Action<bool> VoiceInputToggled;
 
         private void OnEnable()
         {
@@ -45,6 +49,11 @@ namespace RhAImers.UI
             if (_hardButton != null)
             {
                 _hardButton.onClick.AddListener(HandleHardButtonClicked);
+            }
+
+            if (_voiceToggle != null)
+            {
+                _voiceToggle.onValueChanged.AddListener(HandleVoiceToggleChanged);
             }
         }
 
@@ -99,6 +108,11 @@ namespace RhAImers.UI
         private void HandleHardButtonClicked()
         {
             DifficultySelected?.Invoke(Difficulty.Hard);
+        }
+
+        private void HandleVoiceToggleChanged(bool value)
+        {
+            VoiceInputToggled?.Invoke(value);
         }
     }
 }

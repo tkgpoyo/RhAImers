@@ -38,8 +38,11 @@ namespace RhAImers.VerseGeneration
         ///   The verse returned by <see cref="GenerateOpponentVerseAsync"/>
         ///   that the player is responding to.
         /// </param>
+        /// <param name="themeRhymeKey">
+        ///   お題のライムキー（母音パターン）．ライム辞書から韻語を補う際に使う．
+        /// </param>
         /// <param name="ct">Optional cancellation token.</param>
         /// <returns>The player's rebuttal verse as a plain string.</returns>
-        UniTask<Verse> GeneratePlayerVerseAsync(IReadOnlyList<string> rhymeWords, string opponentVerseText, CancellationToken ct = default);
+        UniTask<Verse> GeneratePlayerVerseAsync(IReadOnlyList<string> rhymeWords, string opponentVerseText, string themeRhymeKey = null, CancellationToken ct = default);
     }
 }

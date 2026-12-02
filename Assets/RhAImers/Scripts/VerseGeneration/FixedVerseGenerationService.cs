@@ -36,7 +36,7 @@ namespace RhAImers.VerseGeneration
             return UniTask.FromResult(new Verse(PresetOpponentVerses[index], VerseHighlightFinder.Find(PresetOpponentVerses[index], PresetRhymeWords[index])));
         }
 
-        public UniTask<Verse> GeneratePlayerVerseAsync(IReadOnlyList<string> rhymes, string opponentVerseText, CancellationToken token = default)
+        public UniTask<Verse> GeneratePlayerVerseAsync(IReadOnlyList<string> rhymes, string opponentVerseText, string themeRhymeKey = null, CancellationToken token = default)
         {
             var rhymeList = rhymes != null && rhymes.Count > 0
                 ? string.Join("と", rhymes)

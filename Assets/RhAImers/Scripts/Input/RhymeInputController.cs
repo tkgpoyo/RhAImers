@@ -379,6 +379,10 @@ namespace RhAImers.Input
         }
 
         #region 音声入力処理 (Space長押し)
+        public void SetVoiceInput(bool useVoiceInput)
+        {
+            _useVoiceInput = useVoiceInput;
+        }
         private void OnSpaceKeyDown()
         {
             if (_isTranscribing || _isVoiceRecording)
@@ -507,7 +511,8 @@ namespace RhAImers.Input
                 }
 
                 byte[] wavBytes = AudioClipToWav.EncodeToWav(samples, _microphoneRecorder.Channels, _microphoneRecorder.SampleRate);
-                string apiKey = GetOpenAiApiKey();
+                //string apiKey = GetOpenAiApiKey();
+                string apiKey = ApiKeyConfig.Instance.ApiKey;
 
                 if (string.IsNullOrWhiteSpace(apiKey))
                 {

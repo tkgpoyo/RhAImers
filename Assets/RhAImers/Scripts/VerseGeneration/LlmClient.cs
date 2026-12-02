@@ -1,6 +1,7 @@
 using Cysharp.Threading.Tasks;
 using System;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Threading;
 using UnityEngine;
@@ -8,50 +9,52 @@ using UnityEngine;
 namespace RhAImers.VerseGeneration
 {
     /// <summary>
-    /// Calls the Google Gemini generateContent API synchronously.
-    /// NOTE: Request() blocks the calling thread. Invoke from a background thread
-    /// or a coroutine wrapper to avoid freezing the Unity main thread.
+    /// Calls the OpenAI (ChatGPT) Chat Completions API.
     /// </summary>
     public class LlmClient
     {
         // 既定の Timeout は 100 秒．通信断で応答が返らないとその間ずっと待ち続けるため短くする
         private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
 
-        private const string EndpointTemplate =
-            "https://generativelanguage.googleapis.com/v1beta/models/{0}:generateContent?key={1}";
+        private const string Endpoint = "https://api.openai.com/v1/chat/completions";
 
-        private const string DefaultModel = "gemini-3.5-flash-lite";
+        private const string DefaultModel = "gpt-6-luna";
 
-        private const string ApiKeyEnvironmentVariable = "GemKey";
+        // レイテンシ削減のため推論を無効化する．
+        // 指定できる値はモデルによって異なる (例: gpt-5 は "minimal"，新しいモデルは "none")．
+        // 推論非対応モデル (gpt-4.1 系など) を使う場合は null にすること．
+        private const string DefaultReasoningEffort = "none";
+
+        private const string ApiKeyEnvironmentVariable = "OPENAI_API_KEY";
 
         private readonly string _apiKey;
         private readonly string _model;
+        private readonly string _reasoningEffort;
 
-        private LlmClient(string apiKey, string model = DefaultModel)
+        private LlmClient(string apiKey, string model = DefaultModel, string reasoningEffort = DefaultReasoningEffort)
         {
             if (string.IsNullOrWhiteSpace(apiKey))
                 throw new ArgumentException("API key must not be empty.", nameof(apiKey));
-            _apiKey = apiKey;
-            _model  = model;
+            _apiKey          = apiKey;
+            _model           = model;
+            _reasoningEffort = reasoningEffort;
         }
 
         /// <summary>
-        /// Builds a client using the API key from the <c>GEMINI_API_KEY</c>
-        /// environment variable, so the key never has to live in source control
-        /// or a serialized asset.
+        /// Builds a client using the OpenAI API key stored in <see cref="ApiKeyConfig"/>.
         /// </summary>
-        public static LlmClient CreateFromEnvironment(string model = DefaultModel)
+        public static LlmClient CreateFromEnvironment(string model = DefaultModel, string reasoningEffort = DefaultReasoningEffort)
         {
-            var apiKey = Environment.GetEnvironmentVariable(ApiKeyEnvironmentVariable, EnvironmentVariableTarget.User);
-            //var apiKey = ApiKeyConfig.Instance.ApiKey;          // 2026/07/04 ota Change to use ScriptableObject for API key storage instead of environment variable
+            //var apiKey = Environment.GetEnvironmentVariable(ApiKeyEnvironmentVariable, EnvironmentVariableTarget.User);
+            var apiKey = ApiKeyConfig.Instance.ApiKey;          // 2026/07/04 ota Change to use ScriptableObject for API key storage instead of environment variable
             if (string.IsNullOrWhiteSpace(apiKey))
             {
                 throw new InvalidOperationException(
-                    $"Environment variable '{ApiKeyEnvironmentVariable}' is not set. " +
-                    "Set it to your Gemini API key before starting the game.");
+                    "OpenAI API key is not set. " +
+                    "Set it in Resources/Configs/ApiKeyConfig before starting the game.");
             }
 
-            return new LlmClient(apiKey, model);
+            return new LlmClient(apiKey, model, reasoningEffort);
         }
 
         public async UniTask<string> Request(string prompt, CancellationToken ct = default)
@@ -60,16 +63,15 @@ namespace RhAImers.VerseGeneration
             if (Application.internetReachability == NetworkReachability.NotReachable)
                 throw new HttpRequestException("[LlmClient] Network is not reachable.");
 
-            var url     = string.Format(EndpointTemplate, _model, _apiKey);
             var body    = BuildRequestBody(prompt);
             var content = new StringContent(body, Encoding.UTF8, "application/json");
 
-            using (var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content })
+            using (var request = new HttpRequestMessage(HttpMethod.Post, Endpoint) { Content = content })
             {
-                HttpResponseMessage response;
-                string responseBody;
-                response = await Http.SendAsync(request, ct);
-                responseBody = await response.Content.ReadAsStringAsync();
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
+
+                var response     = await Http.SendAsync(request, ct);
+                var responseBody = await response.Content.ReadAsStringAsync();
 
                 if (!response.IsSuccessStatusCode)
                 {
@@ -80,56 +82,55 @@ namespace RhAImers.VerseGeneration
             }
         }
 
-        private static string BuildRequestBody(string prompt)
+        private string BuildRequestBody(string prompt)
         {
-            var escaped = prompt
+            var reasoning = string.IsNullOrEmpty(_reasoningEffort)
+                ? string.Empty
+                : $",\"reasoning_effort\":\"{_reasoningEffort}\"";
+
+            // {"model":"...","messages":[{"role":"user","content":"..."}],"reasoning_effort":"..."}
+            return $"{{\"model\":\"{Escape(_model)}\"," +
+                   $"\"messages\":[{{\"role\":\"user\",\"content\":\"{Escape(prompt)}\"}}]" +
+                   $"{reasoning}}}";
+        }
+
+        private static string Escape(string s)
+        {
+            return s
                 .Replace("\\", "\\\\")
                 .Replace("\"",  "\\\"")
                 .Replace("\n",  "\\n")
                 .Replace("\r",  "\\r")
                 .Replace("\t",  "\\t");
-
-            // {"contents":[{"parts":[{"text":"..."}]}]}
-            return $"{{\"contents\":[{{\"parts\":[{{\"text\":\"{escaped}\"}}]}}]}}";
         }
 
         private static string ExtractText(string json)
         {
-            var response = JsonUtility.FromJson<GeminiResponse>(json);
-            if (response?.candidates == null || response.candidates.Length == 0)
+            var response = JsonUtility.FromJson<ChatCompletionResponse>(json);
+            if (response?.choices == null || response.choices.Length == 0)
                 return string.Empty;
 
-            var parts = response.candidates[0]?.content?.parts;
-            if (parts == null || parts.Length == 0)
-                return string.Empty;
-
-            return parts[0].text ?? string.Empty;
+            return response.choices[0]?.message?.content ?? string.Empty;
         }
 
-        // ---- Gemini response shape ----
+        // ---- OpenAI Chat Completions response shape ----
 
         [Serializable]
-        private class GeminiResponse
+        private class ChatCompletionResponse
         {
-            public Candidate[] candidates;
+            public Choice[] choices;
         }
 
         [Serializable]
-        private class Candidate
+        private class Choice
         {
-            public Content content;
+            public Message message;
         }
 
         [Serializable]
-        private class Content
+        private class Message
         {
-            public Part[] parts;
-        }
-
-        [Serializable]
-        private class Part
-        {
-            public string text;
+            public string content;
         }
     }
 }
