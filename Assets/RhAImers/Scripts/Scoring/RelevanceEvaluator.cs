@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using RhAImers.Battle;
 using RhAImers.VerseGeneration;
+using System.Threading;
 
 namespace RhAImers.Scoring
 {
@@ -16,10 +17,11 @@ namespace RhAImers.Scoring
             _promptBuilder = promptBuilder;
         }
 
-        public async UniTask<int> EvaluateAsync(IReadOnlyList<string> words, string opponentVerseText)
+        public async UniTask<int> EvaluateAsync(IReadOnlyList<string> words, string opponentVerseText, CancellationToken ct = default)
         {
+            ct.ThrowIfCancellationRequested();
             var prompt = _promptBuilder.BuildRelevancePrompt(words, opponentVerseText);
-            var response = await _client.Request(prompt);
+            var response = await _client.Request(prompt, ct);
 
             if (string.IsNullOrWhiteSpace(response) || response.ToLower().Contains("null"))
             {

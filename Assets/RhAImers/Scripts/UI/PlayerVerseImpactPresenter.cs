@@ -127,11 +127,7 @@ namespace RhAImers.UI
             {
                 if (_holdDurationSec > 0f)
                 {
-                    await UniTask.Delay(
-                        TimeSpan.FromSeconds(_holdDurationSec),
-                        ignoreTimeScale: true,
-                        cancellationToken: ct
-                    );
+                    await RhAImers.Core.BattlePauseClock.DelayAsync(_holdDurationSec, ct);
                 }
 
                 if (_travelDurationSec <= 0f)
@@ -146,7 +142,7 @@ namespace RhAImers.UI
                     {
                         ct.ThrowIfCancellationRequested();
 
-                        elapsed += Time.unscaledDeltaTime;
+                        elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
                         float normalized =
                             Mathf.Clamp01(elapsed / _travelDurationSec);
 

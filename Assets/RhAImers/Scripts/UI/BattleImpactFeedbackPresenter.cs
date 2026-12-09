@@ -161,13 +161,7 @@ namespace RhAImers.UI
                 if (i < _flashCount - 1 &&
                     _flashIntervalSec > 0f)
                 {
-                    await UniTask.Delay(
-                        TimeSpan.FromSeconds(
-                            _flashIntervalSec
-                        ),
-                        ignoreTimeScale: true,
-                        cancellationToken: ct
-                    );
+                    await RhAImers.Core.BattlePauseClock.DelayAsync(_flashIntervalSec, ct);
                 }
             }
 
@@ -197,7 +191,7 @@ namespace RhAImers.UI
             {
                 ct.ThrowIfCancellationRequested();
 
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
                 float t = Mathf.Clamp01(
                     elapsed / duration
                 );
@@ -248,7 +242,7 @@ namespace RhAImers.UI
                 // 他スクリプトによる移動は極力維持する。
                 RemovePreviousShakeOffsets();
 
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
                 float normalized = Mathf.Clamp01(
                     elapsed / _shakeDurationSec
                 );
@@ -260,7 +254,7 @@ namespace RhAImers.UI
                 );
 
                 float noiseTime =
-                    Time.unscaledTime *
+                    RhAImers.Core.BattlePauseClock.Time *
                     Mathf.Max(0.1f, _shakeFrequency);
 
                 float noiseX =

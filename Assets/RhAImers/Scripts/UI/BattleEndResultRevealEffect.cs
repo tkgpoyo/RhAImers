@@ -323,7 +323,7 @@ namespace RhAImers.UI
 
         private Vector2 GetJitterOffset(float edge)
         {
-            if (Time.unscaledTime < _nextJitterTime)
+            if (RhAImers.Core.BattlePauseClock.Time < _nextJitterTime)
             {
                 return _currentJitterOffset;
             }
@@ -339,7 +339,7 @@ namespace RhAImers.UI
                 interval = 0.005f;
             }
 
-            _nextJitterTime = Time.unscaledTime + interval;
+            _nextJitterTime = RhAImers.Core.BattlePauseClock.Time + interval;
             return _currentJitterOffset;
         }
 
@@ -369,7 +369,7 @@ namespace RhAImers.UI
                 return;
             }
 
-            float noise = Mathf.Abs(Mathf.Sin(Time.unscaledTime * 70f));
+            float noise = Mathf.Abs(Mathf.Sin(RhAImers.Core.BattlePauseClock.Time * 70f));
             float amount = _flashStrength * Clamp01(edge) * noise;
 
             for (int i = 0; i < _contentGraphics.Length; i++)
@@ -439,7 +439,7 @@ namespace RhAImers.UI
         private float GetDeltaTime()
         {
             return _useUnscaledTime
-                ? Time.unscaledDeltaTime
+                ? RhAImers.Core.BattlePauseClock.DeltaTime
                 : Time.deltaTime;
         }
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
+using Cysharp.Threading.Tasks;
 
 namespace RhAImers.UI
 {
@@ -15,6 +16,11 @@ namespace RhAImers.UI
         [SerializeField] private Button _modeSelectionButton;
         [SerializeField] private float _fadeSeconds = .25f;
         [SerializeField] private float _riseDistance = 16f;
+        [Header("Click sound")]
+        [SerializeField] private AudioClip _clickClip;
+        [SerializeField] private float _clickVolume = 1f;
+        [SerializeField] private float _clickPitch = 1f;
+        [SerializeField] private UnityEngine.Audio.AudioMixerGroup _clickMixerGroup;
 
         private Func<bool> _tryPauseBattle;
         private Action _resumeBattle;
@@ -67,6 +73,7 @@ namespace RhAImers.UI
         {
             if (IsOpen || _tryPauseBattle == null || _resumeBattle == null) return;
             if (!_tryPauseBattle()) return;
+            PlayClickSound();
             _pausedByThisMenu = true;
             OpenVisuals();
         }
@@ -93,6 +100,7 @@ namespace RhAImers.UI
         public void Resume()
         {
             if (!IsOpen || _leaving || !_overlay.interactable) return;
+            PlayClickSound();
             _overlay.interactable = false;
             if (_animation != null) StopCoroutine(_animation);
             _animation = StartCoroutine(Fade(false));
@@ -101,6 +109,7 @@ namespace RhAImers.UI
         private void ReturnToModeSelection()
         {
             if (!IsOpen || _leaving || _returnToModeSelection == null) return;
+            PlayClickSound();
             _leaving = true;
             _overlay.interactable = false;
             _returnToModeSelection.Invoke();
@@ -141,6 +150,31 @@ namespace RhAImers.UI
         {
             _overlay.alpha = alpha;
             _panel.anchoredPosition = _panelPosition + Vector2.down * (_riseDistance * (1f - alpha));
+        }
+
+        private void PlayClickSound()
+        {
+            if (_clickClip == null) return;
+            var audioObject = new GameObject("PauseMenuClickAudio");
+            DontDestroyOnLoad(audioObject);
+            var source = audioObject.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            source.spatialBlend = 0f;
+            source.ignoreListenerPause = true;
+            source.outputAudioMixerGroup = _clickMixerGroup;
+            source.volume = Mathf.Clamp01(_clickVolume);
+            source.pitch = _clickPitch;
+            source.clip = _clickClip;
+            source.Play();
+            float speed = Mathf.Abs(_clickPitch);
+            float lifetime = (speed > 0f ? _clickClip.length / speed : _clickClip.length) + .1f;
+            CleanupClickSoundAsync(audioObject, lifetime).Forget();
+        }
+
+        private static async UniTask CleanupClickSoundAsync(GameObject audioObject, float seconds)
+        {
+            await UniTask.Delay(TimeSpan.FromSeconds(seconds), ignoreTimeScale: true);
+            if (audioObject != null) Destroy(audioObject);
         }
 
         private void RefreshControls()

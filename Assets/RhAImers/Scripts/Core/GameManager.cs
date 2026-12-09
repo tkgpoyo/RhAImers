@@ -50,6 +50,10 @@ namespace RhAImers.Core
         private ModeSelectionManager _modeSelectionManager;
         private RapperMotionController _rapperMotionController;
         private ResultSceneManager _resultSceneManager;
+        private CancellationTokenSource _battleCts;
+        private BattlePauseMenuView _pauseMenu;
+        private readonly List<AudioSource> _pausedAudio = new();
+        private bool _quittingBattle;
 
         [SerializeField] private int _defaultInputTimeLimitSec = 30;
         [SerializeField, Range(1, 5), Tooltip("プロンプトのリトライ数です．")] private int _retryNum = 3;
@@ -61,6 +65,8 @@ namespace RhAImers.Core
         public GameState CurrentState { get; private set; }
         public BattleSettings CurrentSettings { get; private set; }
         public BattleResult LastBattleResult { get; private set; }
+        public bool IsBattleRunning => _battleCts != null && !_battleCts.IsCancellationRequested;
+        public bool IsBattlePaused => BattlePauseClock.IsPaused;
 
         private void Awake()
         {
@@ -90,6 +96,9 @@ namespace RhAImers.Core
 
         private void OnDisable()
         {
+            if (_instance != this) return;
+            CancelBattle();
+            BattlePauseClock.Reset();
             SceneManager.sceneLoaded -= HandleSceneLoaded;
             UnsubscribeStartScene();
             UnsubscribeModeSelection();
@@ -106,6 +115,13 @@ namespace RhAImers.Core
             if (_instance != this)
             {
                 return;
+            }
+
+            if (scene.name != BattleSceneName)
+            {
+                CancelBattle();
+                BattlePauseClock.Reset();
+                _quittingBattle = false;
             }
 
             UnsubscribeStartScene();
@@ -146,6 +162,9 @@ namespace RhAImers.Core
                     _rhymeInputController = FindFirstObjectByType<RhymeInputController>();
                     _uiManager = FindFirstObjectByType<UIManager>();
                     _rapperMotionController = FindFirstObjectByType<RapperMotionController>();
+                    _pauseMenu = FindFirstObjectByType<BattlePauseMenuView>();
+                    if (_pauseMenu != null)
+                        _pauseMenu.Bind(TryPauseBattle, ResumeBattle, ReturnToModeSelection);
 
                     if (_rhymeInputController != null)
                     {
@@ -198,6 +217,8 @@ namespace RhAImers.Core
 
         private void UnsubscribeBattle()
         {
+            if (_pauseMenu != null) _pauseMenu.Bind(null, null, null);
+            _pauseMenu = null;
             if (_rhymeInputController != null)
             {
                 _rhymeInputController.SubmitRequested -= HandleSubmitRequested;
@@ -361,73 +382,138 @@ namespace RhAImers.Core
         {
             // TODO: 仮実装から本実装にする必要がある
             CurrentSettings = new BattleSettings(MAX_TURN, _defaultInputTimeLimitSec, _selectedDifficulty);
-            RunBattleAsync(CurrentSettings).Forget(ex => Debug.LogException(ex));
+            CancelBattle();
+            BattlePauseClock.Reset();
+            _quittingBattle = false;
+            LastBattleResult = null;
+            _battleCts = CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken);
+            RunBattleSessionAsync(CurrentSettings, _battleCts).Forget(ex => Debug.LogException(ex));
+        }
+
+        public bool TryPauseBattle()
+        {
+            if (!IsBattleRunning || _quittingBattle || BattlePauseClock.IsPaused
+                || SceneFadeOverlay.IsTransitionActiveOrVisible) return false;
+            BattlePauseClock.Pause();
+            _rhymeInputController?.SetInputPaused(true);
+            _pausedAudio.Clear();
+            foreach (var source in FindObjectsByType<AudioSource>(FindObjectsSortMode.None))
+            {
+                if (!source.isPlaying || source.ignoreListenerPause) continue;
+                _pausedAudio.Add(source);
+                source.Pause();
+            }
+            return true;
+        }
+
+        public void ResumeBattle()
+        {
+            if (!IsBattleRunning || _quittingBattle || !BattlePauseClock.IsPaused) return;
+            _rhymeInputController?.SetInputPaused(false);
+            foreach (var source in _pausedAudio)
+                if (source != null) source.UnPause();
+            _pausedAudio.Clear();
+            BattlePauseClock.Resume();
+        }
+
+        public void ReturnToModeSelection()
+        {
+            if (!IsBattleRunning || _quittingBattle) return;
+            _quittingBattle = true;
+            CancelBattle();
+            SceneFadeOverlay.Instance.PlayTransition(Color.black, .45f, .45f, .05f, true, () =>
+            {
+                BattlePauseClock.Reset();
+                Time.timeScale = 1f;
+                SceneManager.LoadScene(ModeSelectionSceneName);
+            });
+        }
+
+        private void CancelBattle()
+        {
+            _battleCts?.Cancel();
+            if (_rhymeInputController != null) _rhymeInputController.CancelInput();
+            if (_uiManager != null) _uiManager.CancelBattlePresentation();
+            foreach (var source in _pausedAudio)
+                if (source != null) source.Stop();
+            _pausedAudio.Clear();
+            foreach (var source in FindObjectsByType<AudioSource>(FindObjectsSortMode.None))
+                if (source.gameObject.scene.name == BattleSceneName) source.Stop();
+        }
+
+        private async UniTask RunBattleSessionAsync(BattleSettings settings, CancellationTokenSource owner)
+        {
+            try { await RunBattleAsync(settings, owner.Token); }
+            catch (OperationCanceledException) when (owner.IsCancellationRequested) { }
+            finally
+            {
+                if (ReferenceEquals(_battleCts, owner))
+                {
+                    _battleCts = null;
+                    if (_pauseMenu != null) _pauseMenu.Bind(null, null, null);
+                }
+                owner.Dispose();
+            }
         }
 
         /// <summary>
         /// バトルを非同期で実行します．
         /// </summary>
         /// <returns></returns>
-        private async UniTask RunBattleAsync(BattleSettings settings)
+        private async UniTask RunBattleAsync(BattleSettings settings, CancellationToken battleToken)
         {
             // バトル開始
             CurrentState = GameState.BattleStart;
             var currentSession = new BattleSession(settings.MaxTurn);                                   // バトルセッションの生成 TODO: MaxTurnを設定から取得するようにする
 
             await _uiManager.ShowBattleStartSignalAsync();                                              // バトル開始のUI表示
+            await BattlePauseClock.WaitAsync(battleToken);
 
             for (int turn = 0; turn < settings.MaxTurn; turn++) {
                 // セットアップ
                 var currentContext = currentSession.GenerateBattleContext();                            // バトルコンテキストの生成
 
                 // 相手バース生成
-                var cts = new CancellationTokenSource();
                 CurrentState = GameState.OpponentVerse;                                                 // ゲーム状態を「相手バース生成中」に変更
                 _uiManager.ShowOpponentVerseLoading();                                                  // 相手バース生成中のUI表示
                 var opponentVerse = await GenerateWithFallbackAsync(
                     (service, token) => service.GenerateOpponentVerseAsync(currentContext, token),
-                    cts.Token
+                    battleToken
                 );                                                                                      // 相手バースの取得
 
-                // TODO: 雑な Dispose処理
-                cts.Dispose();
-                cts = null;
-
+                await BattlePauseClock.WaitAsync(battleToken);
                 await _uiManager.ShowOpponentVerseAsync(opponentVerse);                                            // 相手バースの表示
+                await BattlePauseClock.WaitAsync(battleToken);
 
                 // ライム選択
-                cts = new CancellationTokenSource();
                 var rhymeSelector = new RhymeSelector();
                 var themes = rhymeSelector.SelectRandomRhyme(3, settings.Difficulty);
-                var selectedTheme = await _uiManager.ShowRhymeSelect(10, themes, cts.Token);
-                // TODO: 雑な Dispose処理
-                cts.Dispose();
-                cts = null;
+                var selectedTheme = await _uiManager.ShowRhymeSelect(10, themes, battleToken);
+                await BattlePauseClock.WaitAsync(battleToken);
 
                 // ライム入力
-                cts = new CancellationTokenSource();
+                var cts = CancellationTokenSource.CreateLinkedTokenSource(battleToken);
                 _inputRhymeCts = cts;
                 CurrentState = GameState.RhymeInput;
                 try {
                     _rhymeInputController.StartInput(selectedTheme.Word);                                    // ライム入力の開始
                     await InputTimer(settings.InputTimeLimitSec, _uiManager, _inputRhymeCts.Token);     // 入力タイマー
                 }
-                catch {
-                    // TODO: 例外処理が必要...？
-                }
+                catch (OperationCanceledException) when (!battleToken.IsCancellationRequested) { }
                 finally {
                     cts.Dispose();                                                                      // キャンセルトークンソースの破棄
                     if (_inputRhymeCts == cts) {
                         _inputRhymeCts = null;
                     }
                 }
+                await BattlePauseClock.WaitAsync(battleToken);
                 var rawSubmittedRhymes = _rhymeInputController.Submit();                                   // 入力されたライムの取得
 
                 // LLMを使って存在しない単語を排除（バース生成と並行して実行）
                 UniTask<IReadOnlyList<string>> filterTask;
                 if (rawSubmittedRhymes != null && rawSubmittedRhymes.Count > 0)
                 {
-                    filterTask = FilterWordsAsync(rawSubmittedRhymes);
+                    filterTask = FilterWordsAsync(rawSubmittedRhymes, battleToken);
                 }
                 else
                 {
@@ -435,27 +521,26 @@ namespace RhAImers.Core
                 }
 
                 // プレイヤーバースの生成（フィルタリングを待たずに rawSubmittedRhymes で開始）
-                cts = new CancellationTokenSource();
                 CurrentState = GameState.VerseGeneration;
                 _uiManager.ShowGenerationLoading();                                                     // プレイヤーバース生成中のUI表示
                 var playerVerse = await GenerateWithFallbackAsync(
                     (service, token) => service.GeneratePlayerVerseAsync(rawSubmittedRhymes, opponentVerse.Text, selectedTheme.Vowel, token),
-                    cts.Token
+                    battleToken
                 );
 
-                // TODO: 雑な Dispose処理
-                cts.Dispose();
-                cts = null;
-
+                await BattlePauseClock.WaitAsync(battleToken);
                 await _uiManager.ShowGeneratedVerseAsync(playerVerse);                                             // プレイヤーバースの表示
+                await BattlePauseClock.WaitAsync(battleToken);
 
                 // やられモーション
-                await _rapperMotionController.CombatMotionAsync();
+                await _rapperMotionController.CombatMotionAsync(battleToken);
+                await BattlePauseClock.WaitAsync(battleToken);
                 // 元のラップモーションに戻す
                 _rapperMotionController.StartRapMotion();
 
                 // フィルタリング結果を待機してからターンデータを作成
                 var submittedRhymes = await filterTask;
+                await BattlePauseClock.WaitAsync(battleToken);
                 Debug.Log($"[GameManager] Filtered Rhymes: {string.Join(", ", submittedRhymes)}");
 
                 // ターンデータの追加
@@ -473,25 +558,29 @@ namespace RhAImers.Core
             // 得点の計算
             CurrentState = GameState.Scoring;
             _uiManager.ShowScoringLoading();                                                            // 得点計算中のUI表示
-            var scores = await _scoreCalculator.CalculateAsync(currentSession.Turns);                   // 得点を取得
+            var scores = await _scoreCalculator.CalculateAsync(currentSession.Turns, battleToken);                   // 得点を取得
+            await BattlePauseClock.WaitAsync(battleToken);
 
             // ADD 2026/08/21 ota 得点の記録 -> 2026/08/25 ota RankingManagerクラスにメソッドを移行
             //UpdateRanking(scores.Sum(score => score.Total));
-            RankingManager.UpdateRanking(scores);
-            Debug.Log(string.Join(',', RankingManager.GetRanking()));
             // 審査員(LLM)によるフィードバックの取得とコンソール出力
             try
             {
                 var feedbackPrompt = _promptBuilder.BuildFeedbackPrompt(currentSession.Turns);
-                var feedbackResult = await _llmClient.Request(feedbackPrompt);
+                var feedbackResult = await _llmClient.Request(feedbackPrompt, battleToken);
+                await BattlePauseClock.WaitAsync(battleToken);
                 Debug.Log($"[GameManager] Judge Feedback:\n{feedbackResult}");
             }
+            catch (OperationCanceledException) when (battleToken.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 Debug.LogWarning($"[GameManager] Feedback generation failed: {ex.Message}");
             }
 
             //// 結果の表示
+            await BattlePauseClock.WaitAsync(battleToken);
+            RankingManager.UpdateRanking(scores);
+            Debug.Log(string.Join(',', RankingManager.GetRanking()));
             //CurrentState = GameState.Result;
             LastBattleResult = new BattleResult(currentSession.Turns, scores);                                // 結果データの保存
             _uiManager.ShowResult(LastBattleResult);                                                              // 結果の表示
@@ -514,6 +603,7 @@ namespace RhAImers.Core
 
             while (remainingSec > 0 && !ct.IsCancellationRequested) {
                 await UniTask.Yield(ct);                                                    // 1フレーム待機
+                await BattlePauseClock.WaitAsync(ct);
                 elapsedMillisec += Time.deltaTime * 1000;                                   // 経過時間をミリ秒で加算
 
                 // 残り時間（int）が更新されたときにUIを更新
@@ -525,14 +615,15 @@ namespace RhAImers.Core
             }
         }
 
-        private async UniTask<IReadOnlyList<string>> FilterWordsAsync(IReadOnlyList<string> rawWords)
+        private async UniTask<IReadOnlyList<string>> FilterWordsAsync(IReadOnlyList<string> rawWords, CancellationToken ct)
         {
             try
             {
                 var filterPrompt = _promptBuilder.BuildWordFilteringPrompt(rawWords);
-                var filterResult = await _llmClient.Request(filterPrompt);
+                var filterResult = await _llmClient.Request(filterPrompt, ct);
                 return ParseFilteredWords(filterResult, rawWords);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return rawWords; }
             catch (Exception ex)
             {
                 Debug.LogWarning($"[GameManager] Word filtering failed: {ex.Message}. Using original rhymes.");
@@ -570,10 +661,12 @@ namespace RhAImers.Core
         {
             for (int retry = 0; retry < _retryNum; retry++)
             {
+                await BattlePauseClock.WaitAsync(ct);
                 try {
-                    var verse = await generate(_verseGenerationService, ct);    // リクエスト成功したらそのバースを返す
+                    var verse = await generate(_verseGenerationService, ct).AttachExternalCancellation(ct);    // リクエスト成功したらそのバースを返す
                     return verse;
                 }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch(Exception ex)
                 {
                     Debug.LogWarning(ex);
@@ -581,6 +674,7 @@ namespace RhAImers.Core
                     continue;                                                   // リトライ数上限まで繰り返す
                 }
             }
+            await BattlePauseClock.WaitAsync(ct);
             return await generate(GetVerseGenerationService(VerseGenerationType.Fixed), ct);
 
             /// <summary>

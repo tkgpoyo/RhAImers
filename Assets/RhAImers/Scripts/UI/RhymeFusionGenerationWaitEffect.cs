@@ -227,7 +227,7 @@ namespace RhAImers.UI
 
             if (_introDelaySeconds > 0f)
             {
-                await UniTask.Delay(TimeSpan.FromSeconds(_introDelaySeconds), ignoreTimeScale: true, cancellationToken: ct);
+                await RhAImers.Core.BattlePauseClock.DelayAsync(_introDelaySeconds, ct);
             }
 
             if (_hideRequested)
@@ -239,7 +239,7 @@ namespace RhAImers.UI
 
             if (_wordStartDelayAfterPanelHiddenSoundSeconds > 0f)
             {
-                await UniTask.Delay(TimeSpan.FromSeconds(_wordStartDelayAfterPanelHiddenSoundSeconds), ignoreTimeScale: true, cancellationToken: ct);
+                await RhAImers.Core.BattlePauseClock.DelayAsync(_wordStartDelayAfterPanelHiddenSoundSeconds, ct);
             }
 
             if (_hideRequested)
@@ -277,13 +277,13 @@ namespace RhAImers.UI
 
                 if (i < _items.Count - 1 && _appearIntervalSeconds > 0f)
                 {
-                    await UniTask.Delay(TimeSpan.FromSeconds(_appearIntervalSeconds), ignoreTimeScale: true, cancellationToken: ct);
+                    await RhAImers.Core.BattlePauseClock.DelayAsync(_appearIntervalSeconds, ct);
                 }
             }
 
             if (_fusionStartDelaySeconds > 0f)
             {
-                await UniTask.Delay(TimeSpan.FromSeconds(_fusionStartDelaySeconds), ignoreTimeScale: true, cancellationToken: ct);
+                await RhAImers.Core.BattlePauseClock.DelayAsync(_fusionStartDelaySeconds, ct);
             }
 
             if (_hideRequested)
@@ -333,7 +333,7 @@ namespace RhAImers.UI
                     return;
                 }
 
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
                 float eased = EaseOutCubic(t);
 
@@ -394,7 +394,7 @@ namespace RhAImers.UI
                     return;
                 }
 
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
                 float eased = EaseInOutCubic(t);
 
@@ -442,10 +442,10 @@ namespace RhAImers.UI
                     continue;
                 }
 
-                float pulse = 1f + Mathf.Sin(Time.unscaledTime * Mathf.Max(0f, _centerPulseSpeed)) * Mathf.Max(0f, _centerPulseAmount);
+                float pulse = 1f + Mathf.Sin(RhAImers.Core.BattlePauseClock.Time * Mathf.Max(0f, _centerPulseSpeed)) * Mathf.Max(0f, _centerPulseAmount);
                 Vector2 orbit = new Vector2(
-                    Mathf.Cos(Time.unscaledTime * Mathf.Max(0f, _centerPulseSpeed)) * Mathf.Max(0f, _centerOrbitAmount),
-                    Mathf.Sin(Time.unscaledTime * Mathf.Max(0f, _centerPulseSpeed) * 0.8f) * Mathf.Max(0f, _centerOrbitAmount) * 0.45f
+                    Mathf.Cos(RhAImers.Core.BattlePauseClock.Time * Mathf.Max(0f, _centerPulseSpeed)) * Mathf.Max(0f, _centerOrbitAmount),
+                    Mathf.Sin(RhAImers.Core.BattlePauseClock.Time * Mathf.Max(0f, _centerPulseSpeed) * 0.8f) * Mathf.Max(0f, _centerOrbitAmount) * 0.45f
                 );
 
                 for (int i = 0; i < _items.Count; i++)
@@ -515,7 +515,7 @@ namespace RhAImers.UI
                     return;
                 }
 
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
                 float eased = EaseOutCubic(t);
 
@@ -584,7 +584,7 @@ namespace RhAImers.UI
             }
 
             float speed = Mathf.Max(0f, _fusionOrbPulseSpeed);
-            float phase = Time.unscaledTime * speed;
+            float phase = RhAImers.Core.BattlePauseClock.Time * speed;
             float pulse = 1f + Mathf.Sin(phase) * Mathf.Max(0f, _fusionOrbPulseAmount);
 
             _fusionOrbRoot.anchoredPosition = GetCenterPosition();
@@ -604,7 +604,7 @@ namespace RhAImers.UI
             RectTransform ringRect = ringImage.rectTransform;
             float ringPulse = 1f + Mathf.Sin(phase * 1.23f) * Mathf.Max(0f, _fusionRingPulseAmount) * pulseDirection;
             ringRect.localScale = Vector3.one * Mathf.Max(0.01f, ringPulse);
-            ringRect.localRotation = Quaternion.Euler(0f, 0f, Time.unscaledTime * rotationSpeed);
+            ringRect.localRotation = Quaternion.Euler(0f, 0f, RhAImers.Core.BattlePauseClock.Time * rotationSpeed);
         }
 
         private async UniTask FadeRootAsync(float fromAlpha, float toAlpha, float duration, CancellationToken ct)
@@ -630,7 +630,7 @@ namespace RhAImers.UI
             {
                 ct.ThrowIfCancellationRequested();
 
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
                 _rootCanvasGroup.alpha = Mathf.Lerp(fromAlpha, toAlpha, EaseInOutCubic(t));
 
@@ -1385,7 +1385,7 @@ namespace RhAImers.UI
             }
 
             float interval = Mathf.Max(0.01f, _fusionOrbWaitingSoundIntervalSeconds);
-            _nextFusionOrbWaitingSoundTime = Time.unscaledTime + (_playFusionOrbWaitingSoundImmediately ? 0f : interval);
+            _nextFusionOrbWaitingSoundTime = RhAImers.Core.BattlePauseClock.Time + (_playFusionOrbWaitingSoundImmediately ? 0f : interval);
         }
 
         private void UpdateFusionOrbWaitingSound()
@@ -1395,7 +1395,8 @@ namespace RhAImers.UI
                 return;
             }
 
-            float now = Time.unscaledTime;
+            if (RhAImers.Core.BattlePauseClock.IsPaused) return;
+            float now = RhAImers.Core.BattlePauseClock.Time;
             if (now < _nextFusionOrbWaitingSoundTime)
             {
                 return;
