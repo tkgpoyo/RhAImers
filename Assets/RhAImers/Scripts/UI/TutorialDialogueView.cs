@@ -27,7 +27,7 @@ namespace RhAImers.UI
         private RectTransform _focus;
         private int _screenWidth;
         private int _screenHeight;
-        private bool _canInspect;
+        private Vector2 _parentSize;
         private bool _reading;
         private readonly Vector3[] _focusCorners = new Vector3[4];
         private Vector3 _lastFocusMin;
@@ -66,6 +66,7 @@ namespace RhAImers.UI
             progressText.text = $"{index + 1:00} / {count:00}";
             backButton.interactable = canGoBack;
             SetReady(canAdvance, index == count - 1 ? "モード選択へ" : "次へ");
+            LayoutGuide();
         }
 
         public void SetReady(bool ready, string label = "次へ")
@@ -84,7 +85,6 @@ namespace RhAImers.UI
         public void PlaceAwayFrom(RectTransform target)
         {
             _focus = target;
-            _canInspect = target != null && (target.name == "OpponentVersePanel" || target.name == "PlayerVersePanel");
             _reading = false;
             SetExplanationVisible(!_reading);
             LayoutGuide();
@@ -118,7 +118,9 @@ namespace RhAImers.UI
                 _lastFocusMin = _focusCorners[0];
                 _lastFocusMax = _focusCorners[2];
             }
-            if (moved || _screenWidth != Screen.width || _screenHeight != Screen.height) LayoutGuide();
+            var parent = transform.parent as RectTransform;
+            bool resized = parent != null && (parent.rect.size - _parentSize).sqrMagnitude > .01f;
+            if (moved || resized || _screenWidth != Screen.width || _screenHeight != Screen.height) LayoutGuide();
         }
 
         private void LayoutGuide()
@@ -126,16 +128,17 @@ namespace RhAImers.UI
             var root = (RectTransform)transform;
             var parent = (RectTransform)root.parent;
             Rect bounds = parent.rect;
-            if (inspectButton != null) inspectButton.gameObject.SetActive(_canInspect);
-            if (inspectLabel != null) inspectLabel.text = _reading ? "解説を見る" : "バースを読む";
+            _parentSize = bounds.size;
+            if (inspectButton != null) inspectButton.gameObject.SetActive(true);
+            if (inspectLabel != null) inspectLabel.text = _reading ? "説明を表示" : "説明を隠す";
             GetComponent<Image>().raycastTarget = !_reading;
             if (_reading)
             {
                 SetRect(root, new Vector2(.5f, .5f), new Vector2(bounds.center.x, bounds.yMin + 75f), new Vector2(bounds.width - 80f, 100f));
                 SetRect((RectTransform)nextButton.transform, new Vector2(1f, .5f), new Vector2(-210f, 0f), new Vector2(300f, 84f));
                 SetRect((RectTransform)backButton.transform, new Vector2(1f, .5f), new Vector2(-530f, 0f), new Vector2(230f, 78f));
-                SetRect((RectTransform)exitButton.transform, new Vector2(0f, .5f), new Vector2(195f, 0f), new Vector2(220f, 74f));
-                SetRect((RectTransform)inspectButton.transform, new Vector2(.5f, .5f), Vector2.zero, new Vector2(280f, 56f));
+                SetRect((RectTransform)exitButton.transform, new Vector2(1f, .5f), new Vector2(-810f, 0f), new Vector2(220f, 74f));
+                if (inspectButton != null) SetRect((RectTransform)inspectButton.transform, new Vector2(0f, .5f), new Vector2(520f, 0f), new Vector2(300f, 78f));
                 _screenWidth = Screen.width; _screenHeight = Screen.height;
                 return;
             }
@@ -174,14 +177,19 @@ namespace RhAImers.UI
             }
             Rect selected = choices[best];
             SetRect(root, new Vector2(0.5f, 0.5f), selected.center, selected.size);
-            SetRect(portrait, new Vector2(0f, .5f), new Vector2(195f, 42f), new Vector2(250f, 250f));
+            SetRect(portrait, new Vector2(0f, .5f), new Vector2(195f, 35f), new Vector2(200f, 200f));
             Stretch(speechFrame, Vector2.zero, Vector2.zero);
             Stretch(bodyText.rectTransform, new Vector2(360f, 120f), new Vector2(-75f, -60f));
-            SetRect(progressText.rectTransform, new Vector2(1f, 1f), new Vector2(-110f, -60f), new Vector2(150f, 36f));
+            SetRect(progressText.rectTransform, new Vector2(0f, 0f), new Vector2(195f, 90f), new Vector2(220f, 48f));
+            progressText.fontSize = 34f;
+            progressText.enableAutoSizing = false;
+            progressText.alignment = TextAlignmentOptions.Center;
+            progressText.color = Color.white;
+            progressText.textWrappingMode = TextWrappingModes.NoWrap;
             SetRect((RectTransform)nextButton.transform, new Vector2(1f, 0f), new Vector2(-210f, 95f), new Vector2(300f, 84f));
             SetRect((RectTransform)backButton.transform, new Vector2(1f, 0f), new Vector2(-530f, 95f), new Vector2(230f, 78f));
-            SetRect((RectTransform)exitButton.transform, new Vector2(0f, 0f), new Vector2(195f, 95f), new Vector2(220f, 74f));
-            if (inspectButton != null) SetRect((RectTransform)inspectButton.transform, new Vector2(0f, 0f), new Vector2(520f, 95f), new Vector2(280f, 56f));
+            SetRect((RectTransform)exitButton.transform, new Vector2(1f, 0f), new Vector2(-810f, 95f), new Vector2(220f, 74f));
+            if (inspectButton != null) SetRect((RectTransform)inspectButton.transform, new Vector2(0f, 0f), new Vector2(520f, 95f), new Vector2(300f, 78f));
             bodyText.fontSize = 32f;
             bodyText.textWrappingMode = TextWrappingModes.Normal;
             _screenWidth = Screen.width; _screenHeight = Screen.height;
