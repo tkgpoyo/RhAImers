@@ -59,6 +59,11 @@ namespace RhAImers.UI
 
         private void OnDisable()
         {
+            if (_voiceToggle != null)
+            {
+                _voiceToggle.onValueChanged.RemoveListener(HandleVoiceToggleChanged);
+            }
+
             if (_startButton != null)
             {
                 _startButton.onClick.RemoveListener(HandleStartButtonClicked);
