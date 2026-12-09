@@ -184,7 +184,7 @@ namespace RhAImers.UI
 
             while (elapsed < _showDuration)
             {
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
                 float t = Mathf.Clamp01(elapsed / Mathf.Max(0.001f, _showDuration));
                 float eased = EaseOutCubic(t);
 
@@ -215,7 +215,7 @@ namespace RhAImers.UI
 
             while (elapsed < _hideDuration)
             {
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
                 float t = Mathf.Clamp01(elapsed / Mathf.Max(0.001f, _hideDuration));
                 float eased = EaseInCubic(t);
 
@@ -306,7 +306,7 @@ namespace RhAImers.UI
                 return;
             }
 
-            if (Time.unscaledTime >= _nextGlitchTime)
+            if (RhAImers.Core.BattlePauseClock.Time >= _nextGlitchTime)
             {
                 float strength = showing ? (1f - t) : t;
                 float offset = _glitchOffset * Mathf.Clamp01(strength);
@@ -315,10 +315,10 @@ namespace RhAImers.UI
                     Random.Range(-offset * 0.25f, offset * 0.25f)
                 );
 
-                _nextGlitchTime = Time.unscaledTime + Mathf.Max(0.005f, _glitchInterval);
+                _nextGlitchTime = RhAImers.Core.BattlePauseClock.Time + Mathf.Max(0.005f, _glitchInterval);
             }
 
-            float scalePulse = 1f + Mathf.Sin(Time.unscaledTime * 80f) * 0.006f * Mathf.Clamp01(showing ? (1f - t) : t);
+            float scalePulse = 1f + Mathf.Sin(RhAImers.Core.BattlePauseClock.Time * 80f) * 0.006f * Mathf.Clamp01(showing ? (1f - t) : t);
 
             _target.anchoredPosition = _baseAnchoredPosition + _currentGlitchOffset;
             _target.localScale = _baseScale * scalePulse;
@@ -332,7 +332,7 @@ namespace RhAImers.UI
             }
 
             float edge = showing ? 1f - Mathf.Clamp01(t / 0.45f) : Mathf.Clamp01(t);
-            float noise = Mathf.Abs(Mathf.Sin(Time.unscaledTime * 70f));
+            float noise = Mathf.Abs(Mathf.Sin(RhAImers.Core.BattlePauseClock.Time * 70f));
             float amount = _flashStrength * edge * noise;
 
             for (int i = 0; i < _graphics.Length; i++)

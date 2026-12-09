@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Threading;
 using UnityEngine;
+using RhAImers.Core;
 
 namespace RhAImers.VerseGeneration
 {
@@ -59,6 +60,7 @@ namespace RhAImers.VerseGeneration
 
         public async UniTask<string> Request(string prompt, CancellationToken ct = default)
         {
+            await BattlePauseClock.WaitAsync(ct);
             // オフラインなら接続を試みずに即失敗させる
             if (Application.internetReachability == NetworkReachability.NotReachable)
                 throw new HttpRequestException("[LlmClient] Network is not reachable.");
@@ -70,8 +72,9 @@ namespace RhAImers.VerseGeneration
             {
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
 
-                var response     = await Http.SendAsync(request, ct);
+                using var response = await Http.SendAsync(request, ct);
                 var responseBody = await response.Content.ReadAsStringAsync();
+                await BattlePauseClock.WaitAsync(ct);
 
                 if (!response.IsSuccessStatusCode)
                 {

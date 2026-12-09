@@ -222,6 +222,7 @@ namespace RhAImers.UI
         private CancellationTokenSource _battleStartSignalCts;
         private CancellationTokenSource _verseLinePresentationCts;
         private CancellationTokenSource _rhymeSelectionCts;
+        private bool _battlePresentationCancelled;
         private Vector2 _battleStartSignalCenterPosition;
         private TMP_Text _activeVerseLineText;
         private CanvasGroup _activeVerseLineCanvasGroup;
@@ -311,6 +312,7 @@ namespace RhAImers.UI
         /// </summary>
         public async UniTask ShowBattleStartSignalAsync()
         {
+            _battlePresentationCancelled = false;
             CancelBattleStartSignal();
             ResetScoringResultTransitionState(hideOverlay: true);
             _battleStartSignalCts = new CancellationTokenSource();
@@ -341,11 +343,7 @@ namespace RhAImers.UI
 
                 if (_battleStartSignalHoldDuration > 0f)
                 {
-                    await UniTask.Delay(
-                        TimeSpan.FromSeconds(_battleStartSignalHoldDuration),
-                        ignoreTimeScale: true,
-                        cancellationToken: ct
-                    );
+                    await RhAImers.Core.BattlePauseClock.DelayAsync(_battleStartSignalHoldDuration, ct);
                 }
 
                 await MoveBattleStartSignalAsync(
@@ -361,11 +359,7 @@ namespace RhAImers.UI
 
                 if (_battleStartSignalPostDelay > 0f)
                 {
-                    await UniTask.Delay(
-                        TimeSpan.FromSeconds(_battleStartSignalPostDelay),
-                        ignoreTimeScale: true,
-                        cancellationToken: ct
-                    );
+                    await RhAImers.Core.BattlePauseClock.DelayAsync(_battleStartSignalPostDelay, ct);
                 }
             }
             catch (OperationCanceledException)
@@ -496,7 +490,7 @@ namespace RhAImers.UI
                 while (elapsed < duration && selectedRhyme == null)
                 {
                     await UniTask.Yield(PlayerLoopTiming.Update, selectionCts.Token);
-                    elapsed += Time.unscaledDeltaTime;
+                    elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
                     UpdateRhymeSelectionTimer(duration - elapsed);
                 }
                 selectionCts.Token.ThrowIfCancellationRequested();
@@ -576,6 +570,8 @@ namespace RhAImers.UI
         {
             ResetScoringResultTransitionState(hideOverlay: true);
             await FinishPlayerVerseGenerationWaitEffectAsync();
+            if (_battlePresentationCancelled || this == null) return;
+            await RhAImers.Core.BattlePauseClock.WaitAsync(destroyCancellationToken);
 
             if (_playerVerseImpactPresenter != null)
             {
@@ -591,6 +587,7 @@ namespace RhAImers.UI
                 verse,
                 BattleUiPanelKind.PlayerVerse
             );
+            if (_battlePresentationCancelled || this == null) return;
 
             if (_playerVerseImpactPresenter != null)
             {
@@ -750,6 +747,18 @@ namespace RhAImers.UI
             ApplyPhaseVisibility(BattlePhase.Hidden, animate: false);
         }
 
+        public void CancelBattlePresentation()
+        {
+            _battlePresentationCancelled = true;
+            CancelBattleStartSignal();
+            CancelVerseLinePresentation();
+            _rhymeSelectionCts?.Cancel();
+            _invalidInputVibrationCancellationTokenSource?.Cancel();
+            StopPlayerVerseGenerationWaitEffectImmediate();
+            if (_playerVerseImpactPresenter != null) _playerVerseImpactPresenter.CancelAndRestore();
+            CancelDelayedResultSelected();
+        }
+
         /// <summary>
         /// 不正な入力を示すため，入力欄を左右に振動させます．
         /// </summary>
@@ -804,7 +813,7 @@ namespace RhAImers.UI
                     cancellationTokenSource.Token
                         .ThrowIfCancellationRequested();
 
-                    elapsed += Time.unscaledDeltaTime;
+                    elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
 
                     float progress = Mathf.Clamp01(
                         elapsed / _invalidInputVibrationDuration
@@ -1038,6 +1047,7 @@ namespace RhAImers.UI
                 for (int i = 0; i < lineStates.Count; i++)
                 {
                     ct.ThrowIfCancellationRequested();
+                    await RhAImers.Core.BattlePauseClock.WaitAsync(ct);
 
                     VerseLineVisualState lineState = lineStates[i];
 
@@ -1065,11 +1075,7 @@ namespace RhAImers.UI
 
                         if (remainingDelay > 0f)
                         {
-                            await UniTask.Delay(
-                                TimeSpan.FromSeconds(remainingDelay),
-                                ignoreTimeScale: true,
-                                cancellationToken: ct
-                            );
+                            await RhAImers.Core.BattlePauseClock.DelayAsync(remainingDelay, ct);
                         }
                         else
                         {
@@ -1110,6 +1116,7 @@ namespace RhAImers.UI
                 for (int i = 0; i < revealLengths.Count; i++)
                 {
                     ct.ThrowIfCancellationRequested();
+                    await RhAImers.Core.BattlePauseClock.WaitAsync(ct);
 
                     int visibleLength = revealLengths[i];
                     SetText(target, FormatVerseTextWithHighlights(rawText, highlights, visibleLength));
@@ -1124,11 +1131,7 @@ namespace RhAImers.UI
 
                         if (remainingDelay > 0f)
                         {
-                            await UniTask.Delay(
-                                TimeSpan.FromSeconds(remainingDelay),
-                                ignoreTimeScale: true,
-                                cancellationToken: ct
-                            );
+                            await RhAImers.Core.BattlePauseClock.DelayAsync(remainingDelay, ct);
                         }
                         else
                         {
@@ -1243,7 +1246,7 @@ namespace RhAImers.UI
             {
                 ct.ThrowIfCancellationRequested();
 
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
                 float eased = EaseOutCubic(t);
 
@@ -1348,8 +1351,8 @@ namespace RhAImers.UI
                 return;
             }
 
-            _versePresentationPreviousTimeScale = Time.timeScale;
-            Time.timeScale = 0f;
+            _versePresentationPreviousTimeScale = RhAImers.Core.BattlePauseClock.RequestedTimeScale;
+            RhAImers.Core.BattlePauseClock.SetTimeScale(0f);
             _isVersePresentationGameTimePaused = true;
         }
 
@@ -1360,7 +1363,7 @@ namespace RhAImers.UI
                 return;
             }
 
-            Time.timeScale = _versePresentationPreviousTimeScale;
+            RhAImers.Core.BattlePauseClock.SetTimeScale(_versePresentationPreviousTimeScale);
             _isVersePresentationGameTimePaused = false;
         }
 
@@ -1778,7 +1781,7 @@ namespace RhAImers.UI
             {
                 ct.ThrowIfCancellationRequested();
 
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
                 float eased = useEaseOut ? EaseOutCubic(t) : EaseInCubic(t);
                 _battleStartSignalRectTransform.anchoredPosition = Vector2.LerpUnclamped(from, to, eased);
@@ -1929,7 +1932,7 @@ namespace RhAImers.UI
                 return;
             }
 
-            _scoringOverlayShownAt = Time.unscaledTime;
+            _scoringOverlayShownAt = RhAImers.Core.BattlePauseClock.Time;
             HideExistingResultPanelForScoringOverlay();
             _scoringLoadingOverlay.Show();
             BringScoringOverlayToFront();
@@ -2035,13 +2038,13 @@ namespace RhAImers.UI
 
         private IEnumerator DelayedResultSelectedRoutine()
         {
-            float shownAt = _scoringOverlayShownAt > 0f ? _scoringOverlayShownAt : Time.unscaledTime;
-            float elapsed = Time.unscaledTime - shownAt;
+            float shownAt = _scoringOverlayShownAt > 0f ? _scoringOverlayShownAt : RhAImers.Core.BattlePauseClock.Time;
+            float elapsed = RhAImers.Core.BattlePauseClock.Time - shownAt;
             float remaining = Mathf.Max(0f, _minimumScoringOverlayVisibleSeconds - elapsed);
 
             while (remaining > 0f)
             {
-                remaining -= Time.unscaledDeltaTime;
+                remaining -= RhAImers.Core.BattlePauseClock.DeltaTime;
                 yield return null;
             }
 

@@ -213,7 +213,7 @@ namespace RhAImers.UI
 
             while (elapsed < duration)
             {
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += RhAImers.Core.BattlePauseClock.DeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
                 float eased = EaseInOutCubic(t);
                 _audioSource.volume = Mathf.Lerp(startVolume, targetVolume, eased);

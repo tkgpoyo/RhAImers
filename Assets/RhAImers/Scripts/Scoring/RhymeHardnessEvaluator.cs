@@ -4,6 +4,7 @@ using Cysharp.Threading.Tasks;
 using RhAImers.VerseGeneration;
 using System.Linq;
 using RhAImers.Input;
+using System.Threading;
 
 namespace RhAImers.Scoring
 {
@@ -21,8 +22,9 @@ namespace RhAImers.Scoring
         }
 
         // CHG 2026/08/21 ota 戻り値を float から Tuple<float, float> に変更（平均文字数の取得）
-        public async UniTask<(float averageHardness, float averageLength)> EvaluateAsync(ThemeRhyme themeWord, IReadOnlyList<string> originalWords)
+        public async UniTask<(float averageHardness, float averageLength)> EvaluateAsync(ThemeRhyme themeWord, IReadOnlyList<string> originalWords, CancellationToken ct = default)
         {
+            ct.ThrowIfCancellationRequested();
             if (originalWords == null || originalWords.Count <= 1)
                 return new(0f, 0f);
 
@@ -35,7 +37,7 @@ namespace RhAImers.Scoring
                 try
                 {
                     var prompt = _promptBuilder.BuildPhoneticConversionPrompt(originalWords);
-                    var response = await _client.Request(prompt);
+                    var response = await _client.Request(prompt, ct);
                     if (!string.IsNullOrWhiteSpace(response))
                     {
                         converted = response.Split(',');
@@ -51,6 +53,7 @@ namespace RhAImers.Scoring
                         }
                     }
                 }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception e)
                 {
                     UnityEngine.Debug.LogWarning($"ふりがな変換中にエラーが発生しました: {e.Message}");

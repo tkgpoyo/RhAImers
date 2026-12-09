@@ -6032,6 +6032,10 @@ MonoBehaviour:
   _modeSelectionButton: {fileID: 914910707}
   _fadeSeconds: 0.25
   _riseDistance: 16
+  _clickClip: {fileID: 8300000, guid: 387a74aca2203f746b0bd9dfc2f63d83, type: 3}
+  _clickVolume: 1
+  _clickPitch: 1
+  _clickMixerGroup: {fileID: 0}
 --- !u!114 &1380925334
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -1,5 +1,6 @@
 using Cysharp.Threading.Tasks;
 using UnityEngine;
+using System.Threading;
 
 namespace RhAImers.AvatorMotion
 {
@@ -11,11 +12,11 @@ namespace RhAImers.AvatorMotion
         [SerializeField] private string _rapStateName = "rap";
         [SerializeField] private float _transitionDuration = 0.25f;
 
-        public async UniTask CombatMotionAsync()
+        public async UniTask CombatMotionAsync(CancellationToken ct = default)
         {
             _rapperAnimator.CrossFadeInFixedTime(_combatStateName, _transitionDuration);
             // Combatモーションが再生し終わるくらいまで待機（例: 1.5秒）
-            await UniTask.Delay(1500); 
+            await UniTask.Delay(1500, cancellationToken: ct);
         }
 
         public void StartRapMotion()

@@ -57,6 +57,15 @@ namespace RhAImers.Input
         private bool _isVoiceRecording;
         private bool _isTranscribing;
         private string _completedLiveTranscript = string.Empty;
+        private CancellationTokenSource _voiceStandbyCts;
+        private int _voiceGeneration;
+        private bool _inputPaused;
+        private bool _fieldWasInteractable;
+        private bool _submitWasInteractable;
+        private string _pausedDraft;
+
+        public bool IsInputPaused => _inputPaused;
+        public bool IsInputActive => _allowInput;
 
         public event Action SubmitRequested;
         public event Action<IReadOnlyList<string>> Submitted;
@@ -189,7 +198,7 @@ namespace RhAImers.Input
 
         private void Update()
         {
-            if (!_allowInput || !_useVoiceInput)
+            if (_inputPaused || !_allowInput || !_useVoiceInput)
             {
                 return;
             }
@@ -210,6 +219,7 @@ namespace RhAImers.Input
 
         private void LateUpdate()
         {
+            if (_inputPaused) return;
             if (_useVoiceInput)
             {
                 // 音声入力モード時はキーボードフォーカスの強制を抑制する
@@ -241,6 +251,7 @@ namespace RhAImers.Input
         {
             StopRefocusCoroutine();
             CancelVoiceInput();
+            _inputPaused = false;
 
             _allowInput = true;
             _rhymes.Clear();
@@ -269,14 +280,7 @@ namespace RhAImers.Input
 
             if (_useVoiceInput)
             {
-                // 音声入力モードならターン開始時にマイクをスタンバイ状態にしておく（スペース押下時のラグをゼロにする）
-                _microphoneRecorder.InitializeAndStartStandby(sampleRate: 24000);
-
-                if (_useLiveTranscription)
-                {
-                    // リアルタイムモードならターン開始時にあらかじめ WebSocket を事前接続しておく
-                    StartLiveTranscriptionSessionAsync(destroyCancellationToken).Forget();
-                }
+                StartVoiceStandby();
             }
             else
             {
@@ -289,9 +293,60 @@ namespace RhAImers.Input
             TryAddRhyme(word);
         }
 
+        public void SetInputPaused(bool paused)
+        {
+            if (_inputPaused == paused) return;
+            _inputPaused = paused;
+            if (paused)
+            {
+                StopRefocusCoroutine();
+                _fieldWasInteractable = _rhymeInputField != null && _rhymeInputField.interactable;
+                _submitWasInteractable = _submitButton != null && _submitButton.interactable;
+                _pausedDraft = !_useVoiceInput && _rhymeInputField != null ? _rhymeInputField.text : string.Empty;
+                CancelVoiceInput();
+                if (_rhymeInputField != null)
+                {
+                    _rhymeInputField.DeactivateInputField();
+                    _rhymeInputField.interactable = false;
+                }
+                if (_submitButton != null) _submitButton.interactable = false;
+                return;
+            }
+            if (_rhymeInputField != null)
+            {
+                _rhymeInputField.SetTextWithoutNotify(_pausedDraft ?? string.Empty);
+                _rhymeInputField.interactable = _allowInput && _fieldWasInteractable;
+            }
+            if (_submitButton != null) _submitButton.interactable = _allowInput && _submitWasInteractable;
+            if (!_allowInput) return;
+            if (_useVoiceInput) StartVoiceStandby();
+            else RequestFocusInputFieldNextFrame();
+        }
+
+        public void CancelInput()
+        {
+            _allowInput = false;
+            _inputPaused = false;
+            StopRefocusCoroutine();
+            CancelVoiceInput();
+            if (_rhymeInputField != null)
+            {
+                _rhymeInputField.DeactivateInputField();
+                _rhymeInputField.interactable = false;
+            }
+            if (_submitButton != null) _submitButton.interactable = false;
+        }
+
+        private void StartVoiceStandby()
+        {
+            _voiceStandbyCts = CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken);
+            _microphoneRecorder.InitializeAndStartStandby(sampleRate: 24000);
+            if (_useLiveTranscription) StartLiveTranscriptionSessionAsync(_voiceStandbyCts.Token).Forget();
+        }
+
         public void RemoveRhyme(string word)
         {
-            if (!_allowInput || string.IsNullOrWhiteSpace(word))
+            if (_inputPaused || !_allowInput || string.IsNullOrWhiteSpace(word))
             {
                 return;
             }
@@ -315,7 +370,7 @@ namespace RhAImers.Input
 
         public void RemoveRhymeAt(int index)
         {
-            if (!_allowInput || index < 0 || index >= _rhymes.Count)
+            if (_inputPaused || !_allowInput || index < 0 || index >= _rhymes.Count)
             {
                 return;
             }
@@ -358,7 +413,7 @@ namespace RhAImers.Input
 
         public void SubmitInput()
         {
-            if (!_allowInput)
+            if (_inputPaused || !_allowInput)
             {
                 return;
             }
@@ -395,7 +450,8 @@ namespace RhAImers.Input
 
             _voiceCts?.Cancel();
             _voiceCts?.Dispose();
-            _voiceCts = new CancellationTokenSource();
+            _voiceCts = CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken,
+                _voiceStandbyCts != null ? _voiceStandbyCts.Token : default);
 
             if (_rhymeInputField != null)
             {
@@ -452,6 +508,8 @@ namespace RhAImers.Input
 
         private async UniTaskVoid StartLiveTranscriptionSessionAsync(CancellationToken ct)
         {
+            int generation = _voiceGeneration;
+            if (ct.IsCancellationRequested || _inputPaused || !_allowInput) return;
             string apiKey = GetOpenAiApiKey();
             if (string.IsNullOrWhiteSpace(apiKey))
             {
@@ -467,14 +525,15 @@ namespace RhAImers.Input
             _liveSession = new OpenAiLiveTranscriptionSession(
                 onDeltaReceived: liveText =>
                 {
-                    if (_rhymeInputField != null && (_isVoiceRecording || _isTranscribing))
+                    if (generation == _voiceGeneration && !_inputPaused && _allowInput
+                        && _rhymeInputField != null && (_isVoiceRecording || _isTranscribing))
                     {
                         _rhymeInputField.text = liveText;
                     }
                 },
                 onCompleted: finalTranscript =>
                 {
-                    _completedLiveTranscript = finalTranscript;
+                    if (generation == _voiceGeneration && !_inputPaused) _completedLiveTranscript = finalTranscript;
                 }
             );
 
@@ -485,6 +544,7 @@ namespace RhAImers.Input
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
+                if (ct.IsCancellationRequested || generation != _voiceGeneration) return;
                 Debug.LogError($"[RhymeInputController] gpt-live-transcribe 接続エラー: {ex.Message}");
                 if (_rhymeInputField != null)
                 {
@@ -495,6 +555,7 @@ namespace RhAImers.Input
 
         private async UniTaskVoid FinishFileTranscriptionAsync(CancellationToken ct)
         {
+            int generation = _voiceGeneration;
             _isTranscribing = true;
             if (_rhymeInputField != null)
             {
@@ -531,11 +592,12 @@ namespace RhAImers.Input
                     language: "ja",
                     ct: ct);
 
-                HandleRecognizedText(recognizedText);
+                if (!ct.IsCancellationRequested && generation == _voiceGeneration) HandleRecognizedText(recognizedText);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
+                if (ct.IsCancellationRequested || generation != _voiceGeneration) return;
                 Debug.LogError($"[RhymeInputController] gpt-transcribe エラー: {ex}");
                 if (_rhymeInputField != null)
                 {
@@ -544,13 +606,17 @@ namespace RhAImers.Input
             }
             finally
             {
-                _isTranscribing = false;
-                ClearInputField();
+                if (generation == _voiceGeneration)
+                {
+                    _isTranscribing = false;
+                    ClearInputField();
+                }
             }
         }
 
         private async UniTaskVoid FinishLiveTranscriptionAsync(CancellationToken ct)
         {
+            int generation = _voiceGeneration;
             _isTranscribing = true;
             try
             {
@@ -563,24 +629,29 @@ namespace RhAImers.Input
                     }
 
                     string resultText = await _liveSession.CommitAudioAndWaitResultAsync(timeoutSec: 3.0f, ct: ct);
-                    HandleRecognizedText(resultText);
+                    if (!ct.IsCancellationRequested && generation == _voiceGeneration) HandleRecognizedText(resultText);
                 }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
+                if (ct.IsCancellationRequested || generation != _voiceGeneration) return;
                 Debug.LogError($"[RhymeInputController] gpt-live-transcribe エラー: {ex}");
             }
             finally
             {
-                _microphoneRecorder.EndVoiceCapture();
-                _isTranscribing = false;
-                ClearInputField();
+                if (generation == _voiceGeneration)
+                {
+                    _microphoneRecorder.EndVoiceCapture();
+                    _isTranscribing = false;
+                    ClearInputField();
+                }
             }
         }
 
         private void HandleRecognizedText(string rawText)
         {
+            if (_inputPaused || !_allowInput) return;
             if (string.IsNullOrWhiteSpace(rawText))
             {
                 return;
@@ -616,8 +687,12 @@ namespace RhAImers.Input
 
         private void CancelVoiceInput()
         {
+            _voiceGeneration++;
             _isVoiceRecording = false;
             _isTranscribing = false;
+            _voiceStandbyCts?.Cancel();
+            _voiceStandbyCts?.Dispose();
+            _voiceStandbyCts = null;
 
             _voiceCts?.Cancel();
             _voiceCts?.Dispose();
@@ -715,7 +790,7 @@ namespace RhAImers.Input
 
         private void HandleInputEnded(string word)
         {
-            if (_useVoiceInput)
+            if (_inputPaused || !_allowInput || _useVoiceInput)
             {
                 return;
             }
@@ -739,6 +814,7 @@ namespace RhAImers.Input
 
         private void TryAddRhyme(string word)
         {
+            if (_inputPaused) return;
             if (!_allowInput || string.IsNullOrWhiteSpace(word))
             {
                 _uiManager?.ShowRhymeInvalidInputVibration().Forget();   // TODO: キャンセル処理諸々ちゃんと考える
@@ -807,7 +883,7 @@ namespace RhAImers.Input
 
         private void RequestFocusInputFieldNextFrame()
         {
-            if (_useVoiceInput || !_allowInput || _rhymeInputField == null)
+            if (_inputPaused || _useVoiceInput || !_allowInput || _rhymeInputField == null)
             {
                 return;
             }
@@ -820,7 +896,7 @@ namespace RhAImers.Input
         {
             yield return null;
 
-            if (_allowInput && !_useVoiceInput)
+            if (!_inputPaused && _allowInput && !_useVoiceInput)
             {
                 FocusInputField();
             }
@@ -830,7 +906,7 @@ namespace RhAImers.Input
 
         private void FocusInputField()
         {
-            if (_useVoiceInput || _rhymeInputField == null || !_rhymeInputField.interactable)
+            if (_inputPaused || _useVoiceInput || _rhymeInputField == null || !_rhymeInputField.interactable)
             {
                 return;
             }
